@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,8 +28,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -37,6 +48,7 @@ import com.vibeclean.app.presentation.screens.PermissionGateScreen
 import com.vibeclean.app.presentation.screens.SwipeDeckScreen
 import com.vibeclean.app.presentation.screens.TrashReviewScreen
 import com.vibeclean.app.presentation.state.VibeCleanViewModel
+import kotlinx.coroutines.launch
 
 object VibeCleanRoute {
     const val ALBUM_PICKER = "album_picker"
@@ -88,17 +100,22 @@ fun VibeCleanNavHost(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     var mediaAccessGranted by remember { mutableStateOf(hasMediaAccess(context)) }
     var pendingDeleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingFavoriteId by remember { mutableStateOf<Long?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        mediaAccessGranted = hasMediaAccess(context)
-        if (mediaAccessGranted) {
+        val updated = hasMediaAccess(context)
+        if (updated && mediaAccessGranted) {
+            // Re-granted or updated partial selection while already granted
             viewModel.refreshPhotos()
         }
+        mediaAccessGranted = updated
     }
 
     val deleteIntentLauncher = rememberLauncherForActivityResult(
@@ -112,7 +129,13 @@ fun VibeCleanNavHost(
 
     val favoriteIntentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { }
+    ) { result ->
+        val targetId = pendingFavoriteId
+        pendingFavoriteId = null
+        if (result.resultCode == Activity.RESULT_OK && targetId != null) {
+            viewModel.favoriteAndKeep(targetId)
+        }
+    }
 
     LaunchedEffect(mediaAccessGranted) {
         if (mediaAccessGranted) {
@@ -126,9 +149,6 @@ fun VibeCleanNavHost(
                 val updated = hasMediaAccess(context)
                 if (updated != mediaAccessGranted) {
                     mediaAccessGranted = updated
-                    if (updated) {
-                        viewModel.refreshPhotos()
-                    }
                 }
             }
         }
@@ -146,28 +166,53 @@ fun VibeCleanNavHost(
     fun launchSystemDelete() {
         val trashed = uiState.trashedPhotos
         if (trashed.isEmpty()) return
-        val uris = trashed.map { it.contentUri }
+        val uris = trashed.map { Uri.parse(it.contentUri) }
         pendingDeleteIds = trashed.map { it.id }.toSet()
-        val pendingIntent = MediaStore.createDeleteRequest(context.contentResolver, uris)
-        deleteIntentLauncher.launch(
-            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-        )
+        runCatching {
+            MediaStore.createDeleteRequest(context.contentResolver, uris)
+        }.onSuccess { pendingIntent ->
+            deleteIntentLauncher.launch(
+                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+            )
+        }.onFailure {
+            pendingDeleteIds = emptySet()
+            viewModel.refreshPhotos()
+            scope.launch {
+                snackbarHostState.showSnackbar("Some photos were already modified. Refreshed library.")
+            }
+        }
     }
 
     fun launchSystemFavorite(photoId: Long) {
-        val uri = viewModel.photoUriFor(photoId)
-        viewModel.favoriteAndKeep(photoId)
-        if (uri == null) return
-        val pendingIntent = MediaStore.createFavoriteRequest(
-            context.contentResolver,
-            listOf(uri),
-            true
-        )
-        favoriteIntentLauncher.launch(
-            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-        )
+        val uriString = viewModel.photoUriFor(photoId)
+        if (uriString == null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Photo is no longer available.")
+            }
+            return
+        }
+        val uri = Uri.parse(uriString)
+        pendingFavoriteId = photoId
+        runCatching {
+            MediaStore.createFavoriteRequest(
+                context.contentResolver,
+                listOf(uri),
+                true
+            )
+        }.onSuccess { pendingIntent ->
+            favoriteIntentLauncher.launch(
+                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+            )
+        }.onFailure {
+            pendingFavoriteId = null
+            viewModel.swipeRightKeep(photoId)
+            scope.launch {
+                snackbarHostState.showSnackbar("Couldn't mark system favorite; photo kept in VibeClean.")
+            }
+        }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = VibeCleanRoute.ALBUM_PICKER,
@@ -239,5 +284,14 @@ fun VibeCleanNavHost(
                 onConfirmPermanentDelete = ::launchSystemDelete
             )
         }
+    }
+
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+    )
     }
 }

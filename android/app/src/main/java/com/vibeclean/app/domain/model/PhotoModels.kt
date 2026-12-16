@@ -1,6 +1,5 @@
 package com.vibeclean.app.domain.model
 
-import android.net.Uri
 import java.time.Instant
 import java.time.Month
 import java.time.YearMonth
@@ -24,7 +23,7 @@ enum class SwipeDecision {
 
 data class PhotoItem(
     val id: Long,
-    val contentUri: Uri,
+    val contentUri: String,
     val title: String,
     val fileName: String,
     val albumId: String,
@@ -58,7 +57,7 @@ data class AlbumFolder(
     val name: String,
     val photoCount: Int,
     val totalMb: Double,
-    val coverUri: Uri?
+    val coverUri: String?
 )
 
 data class YearOption(
