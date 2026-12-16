@@ -30,8 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +56,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.vibeclean.app.domain.model.PhotoItem
@@ -79,6 +85,7 @@ fun TrashReviewScreen(
     onConfirmPermanentDelete: () -> Unit
 ) {
     val trashed = uiState.trashedPhotos
+    var previewPhoto by remember { mutableStateOf<PhotoItem?>(null) }
 
     Box(
         modifier = Modifier
@@ -98,7 +105,7 @@ fun TrashReviewScreen(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(ElevatedCardSurface)
                     ) {
@@ -151,7 +158,7 @@ fun TrashReviewScreen(
                     Text(
                         text = when {
                             trashed.isNotEmpty() ->
-                                "${trashed.size} photos queued · Tap any photo to restore back to Keep"
+                                "${trashed.size} photos queued · Tap a photo to preview, or ↺ to restore"
                             uiState.permanentlyFreedMb > 0.0 ->
                                 "Clean sweep! ${formatStorageSize(uiState.permanentlyFreedMb)} permanently freed this session."
                             else ->
@@ -209,6 +216,7 @@ fun TrashReviewScreen(
                     items(trashed, key = { it.id }) { photo ->
                         RestorableTrashTile(
                             photo = photo,
+                            onPreview = { previewPhoto = photo },
                             onRestored = { onRestorePhoto(photo.id) }
                         )
                     }
@@ -265,16 +273,129 @@ fun TrashReviewScreen(
             }
         }
     }
+
+    previewPhoto?.let { photo ->
+        TrashPreviewDialog(
+            photo = photo,
+            onDismiss = { previewPhoto = null },
+            onRestore = {
+                previewPhoto = null
+                onRestorePhoto(photo.id)
+            }
+        )
+    }
+}
+
+@Composable
+private fun TrashPreviewDialog(
+    photo: PhotoItem,
+    onDismiss: () -> Unit,
+    onRestore: () -> Unit
+) {
+    val context = LocalContext.current
+    val previewRequest = remember(photo.contentUri) {
+        ImageRequest.Builder(context)
+            .data(photo.contentUri)
+            .size(1200)
+            .build()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(ElevatedCardSurface)
+                .border(1.dp, SurfaceBorderSubtle, RoundedCornerShape(28.dp))
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = photo.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${formatStorageSize(photo.sizeMb)} · ${photo.resolution}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close preview",
+                        tint = TextSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            AsyncImage(
+                model = previewRequest,
+                contentDescription = photo.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.85f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(VoidBackground)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = onRestore,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AcidLime,
+                    contentColor = Color(0xFF071A10)
+                ),
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Restore to Keep",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun RestorableTrashTile(
     photo: PhotoItem,
+    onPreview: () -> Unit,
     onRestored: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var visible by remember(photo.id) { mutableStateOf(true) }
+    var isRestoring by remember(photo.id) { mutableStateOf(false) }
     val thumbRequest = remember(photo.contentUri) {
         ImageRequest.Builder(context)
             .data(photo.contentUri)
@@ -294,13 +415,7 @@ private fun RestorableTrashTile(
                 .clip(RoundedCornerShape(18.dp))
                 .background(ElevatedCardSurface)
                 .border(1.dp, SurfaceBorderSubtle, RoundedCornerShape(18.dp))
-                .clickable {
-                    scope.launch {
-                        visible = false
-                        delay(220)
-                        onRestored()
-                    }
-                }
+                .clickable(onClick = onPreview)
         ) {
             AsyncImage(
                 model = thumbRequest,
@@ -312,17 +427,25 @@ private fun RestorableTrashTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(26.dp)
+                    .padding(4.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(GlassPillFill),
+                    .background(GlassPillFill)
+                    .clickable(enabled = !isRestoring) {
+                        isRestoring = true
+                        scope.launch {
+                            visible = false
+                            delay(220)
+                            onRestored()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Restore,
                     contentDescription = "Restore to Keep",
                     tint = AcidLime,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
