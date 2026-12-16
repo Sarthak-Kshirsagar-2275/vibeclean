@@ -1,0 +1,6 @@
+{
+  "name": "VibeClean",
+  "description": "Gen-Z Material 3 Jetpack Compose photo cleaner interactive Android prototype and ready-to-compile Kotlin code studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

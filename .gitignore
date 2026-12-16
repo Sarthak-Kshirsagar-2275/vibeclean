@@ -1,0 +1,33 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.keystore
+*.jks
+
+# Web UI/UX Prototype
+ui-ux/node_modules/
+ui-ux/dist/
+ui-ux/build/
+ui-ux/coverage/
+ui-ux/.aistudio/
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.log

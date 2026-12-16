@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-obsidian: #0f0f14;
+  --color-card-elevated: #1a1a24;
+  --color-coral: #ff3366;
+  --color-lime-acid: #00e676;
+  --color-violet-electric: #7c4dff;
+  --color-amber-undo: #ffab00;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #09090d;
+    color: #f8f9fc;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Hide scrollbars cleanly inside the mobile phone viewport while preserving scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom slim scrollbar for the Kotlin code drawer */
+.code-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.code-scrollbar::-webkit-scrollbar-track {
+  background: #0f0f14;
+}
+.code-scrollbar::-webkit-scrollbar-thumb {
+  background: #272736;
+  border-radius: 9999px;
+}
+.code-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #3a3a52;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
