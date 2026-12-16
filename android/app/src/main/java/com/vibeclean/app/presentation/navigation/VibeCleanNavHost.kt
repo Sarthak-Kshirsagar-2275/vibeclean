@@ -77,6 +77,19 @@ private fun hasMediaAccess(context: Context): Boolean {
     }
 }
 
+private fun isPartialMediaAccess(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+    val full = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_MEDIA_IMAGES
+    ) == PackageManager.PERMISSION_GRANTED
+    val partial = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    ) == PackageManager.PERMISSION_GRANTED
+    return !full && partial
+}
+
 private fun requiredMediaPermissions(): Array<String> {
     return when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
@@ -247,6 +260,9 @@ fun VibeCleanNavHost(
         composable(VibeCleanRoute.ALBUM_PICKER) {
             AlbumPickerScreen(
                 uiState = uiState,
+                isPartialAccess = isPartialMediaAccess(context),
+                onManagePhotoAccess = { permissionLauncher.launch(requiredMediaPermissions()) },
+                onResetKeptHistory = viewModel::resetKeptHistory,
                 onSelectDateFilter = viewModel::setDateFilter,
                 onAlbumClick = { albumId ->
                     viewModel.openAlbum(albumId)

@@ -31,10 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -63,12 +65,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +118,7 @@ fun SwipeDeckScreen(
     onUndo: () -> SwipeActionRecord?
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
@@ -127,6 +132,7 @@ fun SwipeDeckScreen(
     val offsetY = remember(topPhoto?.id) { Animatable(0f) }
     var isAnimatingOut by remember(topPhoto?.id) { mutableStateOf(false) }
     var pendingUndoStartX by remember { mutableFloatStateOf(0f) }
+    var fitFullPhoto by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.visibleDeck) {
         val loader = SingletonImageLoader.get(context)
@@ -171,6 +177,7 @@ fun SwipeDeckScreen(
         val current = topPhoto ?: return
         if (isAnimatingOut) return
         isAnimatingOut = true
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         val cardOffsetX = offsetX
         scope.launch {
             cardOffsetX.animateTo(
@@ -187,6 +194,7 @@ fun SwipeDeckScreen(
     fun triggerUndoFlyBack() {
         if (isAnimatingOut) return
         val restored = onUndo() ?: return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         pendingUndoStartX = if (restored.decision == SwipeDecision.TRASHED) {
             -screenWidthPx * 1.05f
         } else {
@@ -218,7 +226,7 @@ fun SwipeDeckScreen(
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(ElevatedCardSurface)
             ) {
@@ -240,30 +248,46 @@ fun SwipeDeckScreen(
                 )
             }
 
-            IconButton(
-                onClick = onOpenTrash,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(ElevatedCardSurface)
-            ) {
-                BadgedBox(
-                    badge = {
-                        if (uiState.trashedCount > 0) {
-                            Badge(
-                                containerColor = ElectricCoral,
-                                contentColor = Color.White
-                            ) {
-                                Text(text = uiState.trashedCount.toString())
-                            }
-                        }
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(
+                    onClick = { fitFullPhoto = !fitFullPhoto },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (fitFullPhoto) ElectricViolet.copy(alpha = 0.25f) else ElevatedCardSurface)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Trash Bin",
-                        tint = if (uiState.trashedCount > 0) ElectricCoral else TextPrimary
+                        imageVector = if (fitFullPhoto) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
+                        contentDescription = if (fitFullPhoto) "Fill card" else "Fit full photo",
+                        tint = if (fitFullPhoto) ElectricViolet else TextPrimary
                     )
+                }
+
+                IconButton(
+                    onClick = onOpenTrash,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ElevatedCardSurface)
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (uiState.trashedCount > 0) {
+                                Badge(
+                                    containerColor = ElectricCoral,
+                                    contentColor = Color.White
+                                ) {
+                                    Text(text = uiState.trashedCount.toString())
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Trash Bin",
+                            tint = if (uiState.trashedCount > 0) ElectricCoral else TextPrimary
+                        )
+                    }
                 }
             }
         }
@@ -273,6 +297,16 @@ fun SwipeDeckScreen(
                 text = "Cleaning ${subtitleParts.joinToString(" · ")}",
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 2.dp),
+                textAlign = TextAlign.Center
+            )
+        } else if (!uiState.canUndo && topPhoto != null) {
+            Text(
+                text = "← Swipe left to Trash · Tap photo to fit · Swipe right to Keep →",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary.copy(alpha = 0.8f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 2.dp),
@@ -321,11 +355,17 @@ fun SwipeDeckScreen(
                                     val velocityTracker = VelocityTracker()
                                     var totalDragX = 0f
                                     var totalDragY = 0f
+                                    var crossedThreshold = false
                                     detectDragGestures(
                                         onDragStart = {
+                                            scope.launch {
+                                                offsetX.stop()
+                                                offsetY.stop()
+                                            }
                                             velocityTracker.resetTracking()
                                             totalDragX = offsetX.value
                                             totalDragY = offsetY.value
+                                            crossedThreshold = abs(totalDragX) > swipeThresholdPx
                                         },
                                         onDragEnd = {
                                             if (isAnimatingOut) return@detectDragGestures
@@ -381,6 +421,11 @@ fun SwipeDeckScreen(
                                             change.consume()
                                             totalDragX += dragAmount.x
                                             totalDragY += dragAmount.y * 0.35f
+                                            val nowCrossed = abs(totalDragX) > swipeThresholdPx
+                                            if (nowCrossed && !crossedThreshold) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            crossedThreshold = nowCrossed
                                             velocityTracker.addPosition(
                                                 change.uptimeMillis,
                                                 androidx.compose.ui.geometry.Offset(totalDragX, totalDragY)
@@ -414,6 +459,8 @@ fun SwipeDeckScreen(
 
                         SwipePhotoCard(
                             photo = photo,
+                            fitFullPhoto = fitFullPhoto,
+                            onToggleFit = { fitFullPhoto = !fitFullPhoto },
                             keepStampAlpha = if (isTopCard) (offsetX.value / swipeThresholdPx).coerceIn(0f, 1f) else 0f,
                             deleteStampAlpha = if (isTopCard) (-offsetX.value / swipeThresholdPx).coerceIn(0f, 1f) else 0f,
                             modifier = cardModifier.fillMaxSize()
@@ -470,6 +517,8 @@ fun SwipeDeckScreen(
 @Composable
 private fun SwipePhotoCard(
     photo: PhotoItem,
+    fitFullPhoto: Boolean,
+    onToggleFit: () -> Unit,
     keepStampAlpha: Float,
     deleteStampAlpha: Float,
     modifier: Modifier = Modifier
@@ -490,11 +539,16 @@ private fun SwipePhotoCard(
             .clip(RoundedCornerShape(28.dp))
             .background(ElevatedCardSurface)
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleFit
+            )
     ) {
         AsyncImage(
             model = imageRequest,
             contentDescription = photo.title,
-            contentScale = ContentScale.Crop,
+            contentScale = if (fitFullPhoto) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -564,6 +618,12 @@ private fun SwipePhotoCard(
                         text = photo.albumName,
                         accentColor = Color.White
                     )
+                    if (photo.isFavorite) {
+                        GlassStatPill(
+                            text = "♥ Favorite",
+                            accentColor = ElectricViolet
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(

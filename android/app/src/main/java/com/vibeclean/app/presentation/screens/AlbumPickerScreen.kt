@@ -38,12 +38,14 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -93,6 +95,9 @@ import com.vibeclean.app.presentation.theme.VoidBackground
 @Composable
 fun AlbumPickerScreen(
     uiState: VibeCleanUiState,
+    isPartialAccess: Boolean,
+    onManagePhotoAccess: () -> Unit,
+    onResetKeptHistory: () -> Unit,
     onSelectDateFilter: (DateFilter) -> Unit,
     onAlbumClick: (String) -> Unit,
     onStartSwiping: () -> Unit,
@@ -101,6 +106,7 @@ fun AlbumPickerScreen(
     var showMonthDialog by remember { mutableStateOf(false) }
     var showYearDialog by remember { mutableStateOf(false) }
     var showRangeDialog by remember { mutableStateOf(false) }
+    var showResetKeptDialog by remember { mutableStateOf(false) }
 
     val matchingCount = uiState.matchingPhotoCount
     val albums = uiState.visibleAlbums
@@ -127,16 +133,32 @@ fun AlbumPickerScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = ElectricViolet
                     )
-                    if (uiState.trashedCount > 0) {
-                        Text(
-                            text = "Trash (${uiState.trashedCount})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ElectricCoral,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenTrash)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (uiState.keptCount > 0) {
+                            Text(
+                                text = "Reset Kept (${uiState.keptCount})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextSecondary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { showResetKeptDialog = true }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                            )
+                        }
+                        if (uiState.trashedCount > 0) {
+                            Text(
+                                text = "Trash (${uiState.trashedCount})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ElectricCoral,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenTrash)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                            )
+                        }
                     }
                 }
 
@@ -191,6 +213,14 @@ fun AlbumPickerScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.88f)
                             )
+                            if (uiState.permanentlyFreedMb > 0.0) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${formatStorageSize(uiState.permanentlyFreedMb)} freed so far",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AcidLime
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -207,6 +237,34 @@ fun AlbumPickerScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (isPartialAccess) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(ElectricViolet.copy(alpha = 0.14f))
+                        .border(1.dp, ElectricViolet.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clickable(onClick = onManagePhotoAccess)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Limited photo access · Tap to add more",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Manage",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AcidLime
+                    )
                 }
             }
 
@@ -351,6 +409,34 @@ fun AlbumPickerScreen(
                 }
             }
         }
+    }
+
+    if (showResetKeptDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetKeptDialog = false },
+            containerColor = ElevatedCardSurface,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Reset Kept Photos?") },
+            text = {
+                Text("This will bring back ${uiState.keptCount} previously kept photos into your swipe deck. Nothing on your device will be deleted.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetKeptDialog = false
+                        onResetKeptHistory()
+                    }
+                ) {
+                    Text("Reset", color = ElectricCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetKeptDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 
     if (showMonthDialog) {
@@ -619,14 +705,17 @@ private fun <T> OptionPickerDialog(
                         color = TextPrimary
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    tint = TextSecondary,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clickable(onClick = onDismiss)
-                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
