@@ -40,14 +40,16 @@ class VibeCleanViewModel(application: Application) : AndroidViewModel(applicatio
     private var undoHistory: ArrayDeque<SwipeActionRecord> = ArrayDeque()
     private var dateFilter: DateFilter = DateFilter.All
     private var selectedAlbumId: String? = null
-    private var permanentlyDeletedCount: Int = 0
-    private var permanentlyFreedMb: Double = 0.0
+    private var permanentlyDeletedCount: Int = repository.loadDeletedCount()
+    private var permanentlyFreedMb: Double = repository.loadFreedMb()
 
     private var recomputeJob: Job? = null
+    private var refreshJob: Job? = null
 
     fun refreshPhotos() {
+        refreshJob?.cancel()
         recomputeJob?.cancel()
-        recomputeJob = viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
 
             val loaded = repository.loadAllPhotos()
@@ -149,6 +151,17 @@ class VibeCleanViewModel(application: Application) : AndroidViewModel(applicatio
         emitFastDeckUpdate()
     }
 
+    fun resetKeptHistory() {
+        if (keptIds.isEmpty()) return
+        keptIds.clear()
+        undoHistory = ArrayDeque(undoHistory.filter { it.decision == SwipeDecision.TRASHED })
+        persistKeptAsync()
+        recomputeJob?.cancel()
+        recomputeJob = viewModelScope.launch {
+            recomputeSnapshotAsync()
+        }
+    }
+
     fun onSystemDeleteConfirmed(deletedIds: Set<Long>) {
         if (deletedIds.isEmpty()) return
         var purgedMb = 0.0
@@ -161,6 +174,11 @@ class VibeCleanViewModel(application: Application) : AndroidViewModel(applicatio
         }
         permanentlyDeletedCount += purgedCount
         permanentlyFreedMb += purgedMb
+        val savedCount = permanentlyDeletedCount
+        val savedMb = permanentlyFreedMb
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveDeletedStats(savedCount, savedMb)
+        }
 
         allPhotos = allPhotos.filterNot { it.id in deletedIds }
         val mutableMap = photoById.toMutableMap()

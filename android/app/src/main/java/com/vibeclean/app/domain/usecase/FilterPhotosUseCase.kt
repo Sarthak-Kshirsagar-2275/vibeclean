@@ -22,7 +22,6 @@ class FilterPhotosUseCase {
         trashedIds: Set<Long>,
         dateFilter: DateFilter
     ): FilteredLibrarySnapshot {
-        val unsorted = ArrayList<PhotoItem>(allPhotos.size)
         val matching = ArrayList<PhotoItem>()
         var matchingMb = 0.0
 
@@ -32,9 +31,8 @@ class FilterPhotosUseCase {
 
         for (photo in allPhotos) {
             if (photo.id in keptIds || photo.id in trashedIds) continue
-            unsorted.add(photo)
 
-            if (photo.year > 0) {
+            if (photo.year > 0 && photo.month in 1..12) {
                 yearCounts[photo.year] = (yearCounts[photo.year] ?: 0) + 1
                 val ymKey = (photo.year.toLong() shl 4) or photo.month.toLong()
                 monthCounts[ymKey] = (monthCounts[ymKey] ?: 0) + 1
@@ -103,7 +101,7 @@ class FilterPhotosUseCase {
     private class MutableAlbumAccumulator(
         val id: String,
         val name: String,
-        val coverUri: android.net.Uri
+        val coverUri: String
     ) {
         var count: Int = 0
         var totalMb: Double = 0.0
