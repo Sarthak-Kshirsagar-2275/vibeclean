@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -44,22 +45,40 @@ object VibeCleanRoute {
 }
 
 private fun hasMediaAccess(context: Context): Boolean {
-    val full = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_MEDIA_IMAGES
-    ) == PackageManager.PERMISSION_GRANTED
-    if (full) return true
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val full = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_IMAGES
+        ) == PackageManager.PERMISSION_GRANTED
+        if (full) return true
 
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-    ) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 }
 
-private val REQUIRED_MEDIA_PERMISSIONS = arrayOf(
-    Manifest.permission.READ_MEDIA_IMAGES,
-    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-)
+private fun requiredMediaPermissions(): Array<String> {
+    return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES
+        )
+        else -> arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        )
+    }
+}
 
 @Composable
 fun VibeCleanNavHost(
@@ -119,7 +138,7 @@ fun VibeCleanNavHost(
 
     if (!mediaAccessGranted) {
         PermissionGateScreen(
-            onGrantAccess = { permissionLauncher.launch(REQUIRED_MEDIA_PERMISSIONS) }
+            onGrantAccess = { permissionLauncher.launch(requiredMediaPermissions()) }
         )
         return
     }
